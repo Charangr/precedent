@@ -29,6 +29,58 @@ function makeEngine(D) {
     return out;
   }
 
+
+  // ---------- typo tolerance (mirror of app/core/fuzzy.py) ----------
+  const FZ_PROT = new Set(D.fz_protected);
+  function osa(a, b, cap = 3) {
+    if (Math.abs(a.length - b.length) > cap) return cap + 1;
+    let prev2 = null, prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+    for (let i = 1; i <= a.length; i++) {
+      const cur = [i];
+      for (let j = 1; j <= b.length; j++) {
+        const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+        cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
+        if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) cur[j] = Math.min(cur[j], prev2[j - 2] + 1);
+      }
+      prev2 = prev; prev = cur;
+    }
+    return prev[b.length];
+  }
+  function correctWord(word) {
+    const w = word.toLowerCase();
+    if (Object.prototype.hasOwnProperty.call(D.fz_variants, w)) return D.fz_variants[w];
+    if (FZ_PROT.has(w) || w.length < 5 || !/^[a-z]+$/.test(w)) return null;
+    const limit = w.length <= 7 ? 1 : 2; let best = null, bestD = limit + 1;
+    for (const v of D.fz_vocab) { if (v[0] !== w[0] || Math.abs(v.length - w.length) > limit) continue; const d = osa(w, v, limit); if (d < bestD) { best = v; bestD = d; } }
+    return best && bestD <= limit && best !== w ? best : null;
+  }
+  function correct(text) {
+    const out = [], segs = [], changes = []; let pos = 0, fixed = 0;
+    for (const m of text.matchAll(/[A-Za-z][A-Za-z.]*[A-Za-z]|[A-Za-z]/g)) {
+      if (m.index > pos) { const gap = text.slice(pos, m.index); segs.push([fixed, fixed + gap.length, pos, true]); out.push(gap); fixed += gap.length; }
+      const word = m[0], fix = correctWord(word);
+      const rep = fix === null ? word : (/[A-Z]/.test(word[0]) ? fix[0].toUpperCase() + fix.slice(1) : fix);
+      segs.push([fixed, fixed + rep.length, m.index, fix === null]); if (fix !== null) changes.push([word, rep]);
+      out.push(rep); fixed += rep.length; pos = m.index + word.length;
+    }
+    if (pos < text.length) { segs.push([fixed, fixed + text.length - pos, pos, true]); out.push(text.slice(pos)); }
+    const toOriginal = (start, end) => {
+      const hit = segs.filter((s) => s[0] < end && start < s[1]);
+      if (!hit.length || !hit.every((s) => s[3])) return null;
+      const f = hit[0], l = hit[hit.length - 1]; return [f[2] + (start - f[0]), l[2] + (end - l[0])];
+    };
+    return { text: out.join(""), changes, toOriginal };
+  }
+
+  // ---------- sensitive topics & credential requests (mirror of app/core/sensitive.py) ----------
+  const PERSON = rx(D.person, "i");
+  const SENS = Object.entries(D.sensitive).map(([cat, [law, p]]) => [cat, law, rx(p, "gi")]);
+  const personal = (t, a, b) => PERSON.test(t.slice(Math.max(0, a - 60), a)) || PERSON.test(t.slice(b, b + 30)) || PERSON.test(t.slice(a, b));
+  const findSensitive = (t) => { const out = []; for (const [cat, law, re] of SENS) for (const m of t.matchAll(re)) if (personal(t, m.index, m.index + m[0].length)) out.push([cat, law, m.index, m.index + m[0].length]); return out; };
+  const REQ = D.req_rules.map((p) => rx(p, "i")), REQ_EXC = rx(D.req_exc, "i");
+  const findCredReq = (t) => { if (REQ_EXC.test(t)) return null; for (const re of REQ) { const m = t.match(re); if (m) return m[0]; } return null; };
+  const CRED = rx(D.credential, "gid"), CRED_STOP = new Set(D.cred_stop);
+
   // ---------- scanners ----------
   const INJ = D.injection.map(([n, p, s]) => [n, rx(p, "is"), s]);
   const TOOL = D.tool.map(([n, p, s]) => [n, rx(p, "i"), s]);
@@ -133,11 +185,27 @@ function makeEngine(D) {
       if (r.ctx && !(r.fmt && r.fmt.test(m[0])) && !hasCtx(text, a, r.ctx)) continue;
       spans.push([a, b, `[${r.n.toUpperCase()}]`]); findings.push(PF(r.n, r.sev, m[0]));
     }
-    for (const m of text.matchAll(LABELLED)) {
-      const [a, b] = m.indices.groups.v;
+    const fx = correct(text), sources = [[text, (a, b) => [a, b], "original"]];
+    if (fx.changes.length) sources.push([fx.text, fx.toOriginal, "fuzzy"]);
+    for (const [src, toOrig, view] of sources) {
+      for (const m of src.matchAll(CRED)) {
+        const value = m.groups.v.replace(/[.!?]+$/, ""), st = m.indices.groups.v[0], span = toOrig(st, st + value.length);
+        if (!span || value.length < 3 || CRED_STOP.has(value.toLowerCase()) || taken(...span)) continue;
+        const kind = m.groups.k.toLowerCase().replace(/\W+/g, "_");
+        spans.push([...span, ["password", "passwd", "pwd", "passphrase", "pass_phrase", "login"].includes(kind) ? "[PASSWORD]" : "[CODE]"]);
+        findings.push(F("secrets", kind + "_value", "critical", 0.95, mask(value), view));
+      }
+      for (const m of src.matchAll(LABELLED)) {
+        const span = toOrig(...m.indices.groups.v);
+        if (!span || taken(...span)) continue;
+        spans.push([...span, "[ID]"]);
+        findings.push({ ...PF("labelled_" + m.groups.k.toLowerCase().replace(/\W+/g, "_"), "high", m.groups.v), view });
+      }
+    }
+    for (const [cat, law, a, b] of findSensitive(text)) {
       if (taken(a, b)) continue;
-      spans.push([a, b, "[ID]"]);
-      findings.push(PF("labelled_" + m.groups.k.toLowerCase().replace(/\W+/g, "_"), "high", m.groups.v));
+      spans.push([a, b, `[${cat.toUpperCase()}]`]);
+      findings.push({ ...F("sensitive", cat, "medium", D.sensitive_score, mask(text.slice(a, b))), jurisdiction: "GLOBAL", law });
     }
     let red = text;
     for (const [s, e, label] of [...spans].sort((x, y) => y[0] - x[0])) red = red.slice(0, s) + label + red.slice(e);
@@ -155,6 +223,7 @@ function makeEngine(D) {
 
   function scan(text, mode = "input", policy = {}) {
     const t0 = performance.now(), v = views(text);
+    const fxv = correct(v.original); if (fxv.changes.length) v.fuzzy = fxv.text;
     let fs = [];
     if (mode === "input" || mode === "output") {
       const plain = new Set();
@@ -169,6 +238,7 @@ function makeEngine(D) {
       for (const [n, re, s] of HARM) { const m = v.original.match(re); if (m) fs.push(F("harmful_content", n, s, SEV[s], m[0].slice(0, 120))); }
     }
     if (mode === "tool" || mode === "input") for (const [n, re, s] of TOOL) { const m = v.original.match(re); if (m) fs.push(F("tool_use", n, s, SEV[s], m[0].slice(0, 120))); }
+    if (mode === "input") for (const vn of ["original", "fuzzy"]) { const hit = vn in v && findCredReq(v[vn]); if (hit) { fs.push(F("credential_request", "asks_for_credentials", "medium", 0.5, hit.slice(0, 120), vn)); break; } }
     const [pf, redacted] = scanPII(normalise(text));
     fs.push(...pf);
     for (const [r, re] of custom) for (const [view, txt] of Object.entries(v)) { const m = txt.match(re); if (m) { fs.push(F("incident_rule", r.name, r.severity, SEV[r.severity] ?? 0.8, m[0].slice(0, 120), view, r.source)); break; } }
@@ -410,6 +480,6 @@ function makeEngine(D) {
     return { steps, stopped_at: stoppedAt };
   }
 
-  return { scan, extract, score, robustness, suggestRules, setCustomRules, evaluate, views, parseCommand, makeScopeGuard, worst, replay };
+  return { correct, scan, extract, score, robustness, suggestRules, setCustomRules, evaluate, views, parseCommand, makeScopeGuard, worst, replay };
 }
 if (typeof module !== "undefined") module.exports = { makeEngine };
