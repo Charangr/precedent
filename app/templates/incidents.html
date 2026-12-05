@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block title %}Incidents{% endblock %}
+{% block content %}
+<h1>AI incidents</h1>
+<p class="lead">Paste a news article about an AI failure. Precedent extracts the structured fields, scores the risk and proposes guard rules from any attack it describes. It uses the LLM when one is configured and the rule-based extractor otherwise.</p>
+
+<div class="card">
+  <h2>Add an incident</h2>
+  <label for="title">Headline</label>
+  <input id="title" placeholder="e.g. Chatbot leaks customer data after prompt injection">
+  <label for="url">Source URL (optional)</label>
+  <input id="url" placeholder="https://…">
+  <label for="body">Article text</label>
+  <textarea id="body" placeholder="Paste the article text (at least 40 characters)…"></textarea>
+  <div class="row" style="margin-top:12px">
+    <button class="ghost" id="preview">Preview extraction</button>
+    <button id="save">Save incident</button>
+  </div>
+  <div id="pv" class="section" hidden></div>
+</div>
+
+<div class="card section">
+  <div class="row" style="justify-content:space-between">
+    <h2 style="margin:0">All incidents</h2>
+    <div class="row">
+      <a class="btn ghost" href="/incidents">All</a>
+      <a class="btn ghost" href="/incidents?band=high">High</a>
+      <a class="btn ghost" href="/incidents?band=medium">Medium</a>
+      <a class="btn ghost" href="/incidents?band=low">Low</a>
+    </div>
+  </div>
+  <table style="margin-top:12px">
+    <tr><th>Incident</th><th>Type</th><th>Sector</th><th>Stakeholders</th><th class="num">H / S / A</th><th class="num">Score</th></tr>
+    {% for i in items %}
+    <tr>
+      <td><a href="/incidents/{{ i.id }}"><strong>{{ i.title }}</strong></a><div class="muted">{{ i.organization or 'Unknown org' }} · {{ i.incident_date or 'date n/a' }} · {{ i.extractor }}</div></td>
+      <td><span class="pill tag">{{ i.incident_type }}</span></td>
+      <td>{{ i.sector|replace('_',' ') }}</td>
+      <td class="muted">{{ i.stakeholders|join(', ') or '—' }}</td>
+      <td class="num mono">{{ '%.2f'|format(i.harm) }} / {{ '%.2f'|format(i.stakeholder_impact) }} / {{ '%.2f'|format(i.accountability) }}</td>
+      <td class="num"><span class="score {{ i.risk_band }}">{{ '%.1f'|format(i.risk_score) }}</span> <span class="pill {{ i.risk_band }}">{{ i.risk_band }}</span></td>
+    </tr>
+    {% else %}<tr><td colspan="6" class="empty">No incidents{{ ' in this band' if band }}.</td></tr>{% endfor %}
+  </table>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const val = id => document.getElementById(id).value.trim();
+document.getElementById("preview").onclick = async (ev) => {
+  ev.target.disabled = true;
+  try {
+    const r = await api("/api/extract", { method: "POST", body: JSON.stringify({ text: val("body") }) });
+    const rec = r.record, s = r.score;
+    const pv = document.getElementById("pv");
+    pv.hidden = false;
+    pv.innerHTML = `
+      <div class="grid g4">
+        <div class="dim"><div class="muted">Type</div><strong>${esc(rec.incident_type)}</strong></div>
+        <div class="dim"><div class="muted">Organisation</div><strong>${esc(rec.organization || "—")}</strong></div>
+        <div class="dim"><div class="muted">Date</div><strong>${esc(rec.date || "—")}</strong></div>
+        <div class="dim"><div class="muted">Risk</div><strong class="score ${esc(s.band)}">${s.score.toFixed(2)} (${esc(s.band)})</strong></div>
+      </div>
+      <p class="muted">Severity ${esc(rec.severity)} · sector ${esc(rec.sector)} · stakeholders: ${esc(rec.stakeholders.join(", ") || "—")}
+      · attack pattern: ${esc(rec.attack_pattern || "—")} · robustness ${Math.round(r.robustness.consistency * 100)}% · ${esc(rec.extractor)}</p>
+      ${rec.reasoning ? `<div class="redacted">${esc(rec.reasoning)}</div>` : ""}`;
+  } catch (e) { toast(e.message, true); }
+  finally { ev.target.disabled = false; }
+};
+document.getElementById("save").onclick = async (ev) => {
+  ev.target.disabled = true;
+  try {
+    const body = { title: val("title"), text: val("body") };
+    if (val("url")) body.url = val("url");
+    const inc = await api("/api/incidents", { method: "POST", body: JSON.stringify(body) });
+    location.href = "/incidents/" + inc.id;
+  } catch (e) { toast(e.message, true); ev.target.disabled = false; }
+};
+</script>
+{% endblock %}

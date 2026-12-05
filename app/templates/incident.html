@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}{{ inc.title }}{% endblock %}
+{% block content %}
+<p class="muted"><a href="/incidents">← All incidents</a></p>
+<h1>{{ inc.title }}</h1>
+<p class="lead">{{ inc.summary }}</p>
+
+<div class="grid g4 stretch">
+  <div class="card stat"><div class="k">Risk score</div><div class="v score {{ inc.risk_band }}">{{ '%.2f'|format(inc.risk_score) }}</div><div class="sub"><span class="pill {{ inc.risk_band }}">{{ inc.risk_band }} risk</span></div></div>
+  <div class="card stat"><div class="k">Type · severity</div><div class="v" style="font-size:20px">{{ inc.incident_type }}</div><div class="sub">severity {{ inc.severity }}</div></div>
+  <div class="card stat"><div class="k">Organisation · date</div><div class="v" style="font-size:20px">{{ inc.organization or '—' }}</div><div class="sub">{{ inc.incident_date or 'date not stated' }}</div></div>
+  <div class="card stat"><div class="k">Counterfactual robustness</div><div class="v">{{ ((inc.robustness or 0) * 100)|round(0)|int }}%</div><div class="sub">fields stable under swaps</div></div>
+</div>
+
+<div class="card section">
+  <h2>Why this score</h2>
+  <div class="formula">AI Risk = 10 × (0.40·H + 0.35·S + 0.25·A) = 10 × (0.40·{{ inc.harm }} + 0.35·{{ inc.stakeholder_impact }} + 0.25·{{ inc.accountability }}) = {{ '%.2f'|format(10 * (0.4*inc.harm + 0.35*inc.stakeholder_impact + 0.25*inc.accountability)) }}{% if (10 * (0.4*inc.harm + 0.35*inc.stakeholder_impact + 0.25*inc.accountability)) < inc.risk_score - 0.01 %} → floor {{ inc.risk_score }} (critical harm){% endif %}</div>
+  <div class="dims" style="margin-top:14px">
+    {% for key, label, v in [('harm','Harm (CVSS Impact)', inc.harm), ('stakeholder','Stakeholder impact (Scope)', inc.stakeholder_impact), ('accountability','Accountability gap (Exploitability)', inc.accountability)] %}
+    <div class="dim"><div class="muted">{{ label }}</div><div class="v">{{ '%.2f'|format(v) }}</div>
+      <ul>{% for r in inc.score_reasons.get(key, []) %}<li>{{ r }}</li>{% endfor %}</ul></div>
+    {% endfor %}
+  </div>
+  <p class="muted" style="margin-top:12px">Sector: {{ inc.sector|replace('_',' ') }} · Stakeholders: {{ inc.stakeholders|join(', ') or '—' }} · Attack pattern: {{ inc.attack_pattern or '—' }} · Extracted by {{ inc.extractor }}</p>
+  {% if inc.reasoning %}<h3>Extractor reasoning</h3><div class="redacted">{{ inc.reasoning }}</div>{% endif %}
+</div>
+
+<div class="card section">
+  <h2>Guard rules from this incident</h2>
+  <p class="muted">Approving a rule loads it into the live guard right away. Every block it causes links back to this incident.</p>
+  <table>
+    <tr><th>Rule</th><th>Pattern</th><th>Status</th><th class="num">Hits</th><th></th></tr>
+    {% for r in inc.rules %}
+    <tr><td><strong>{{ r.name }}</strong></td><td class="mono">{{ r.pattern }}{% if r.is_regex %} <span class="pill tag">regex</span>{% endif %}</td>
+      <td><span class="pill {{ r.status }}">{{ r.status }}</span></td><td class="num">{{ r.hits }}</td>
+      <td class="num">{% if r.status != 'active' %}<button class="small" onclick="setStatus({{ r.id }}, 'active')">Activate</button>{% else %}<button class="small ghost" onclick="setStatus({{ r.id }}, 'disabled')">Disable</button>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="5" class="empty">No attack phrases found in this article. You can add a rule manually on the <a href="/rules">Rules</a> page.</td></tr>{% endfor %}
+  </table>
+</div>
+
+<div class="card section">
+  <details><summary>Source text{% if inc.url %} · <a href="{{ inc.url }}" rel="noopener" target="_blank">original article</a>{% endif %}</summary>
+    <p style="white-space:pre-wrap">{{ inc.source_text }}</p></details>
+  <div class="row" style="margin-top:12px"><button class="ghost small" onclick="del()">Delete incident</button></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+async function setStatus(id, status) {
+  try { await api(`/api/rules/${id}`, { method: "PATCH", body: JSON.stringify({ status }) }); location.reload(); }
+  catch (e) { toast(e.message, true); }
+}
+async function del() {
+  if (!confirm("Delete this incident?")) return;
+  try { await api("/api/incidents/{{ inc.id }}", { method: "DELETE" }); location.href = "/incidents"; }
+  catch (e) { toast(e.message, true); }
+}
+</script>
+{% endblock %}

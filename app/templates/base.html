@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ app_name }}{% endblock %} · {{ app_name }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%23101418'/><path d='M16 16 L16 4 A12 12 0 0 1 27 12 Z' fill='%23e8a33d'/></svg>">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/"><span class="radar"></span>{{ app_name }}</a>
+  <nav>
+    <a href="/" class="{{ 'on' if page=='dashboard' }}">Overview</a>
+    <a href="/playground" class="{{ 'on' if page=='playground' }}">Guard playground</a>
+    <a href="/incidents" class="{{ 'on' if page=='incidents' }}">Incidents</a>
+    <a href="/rules" class="{{ 'on' if page=='rules' }}">Rules</a>
+    <a href="/evaluation" class="{{ 'on' if page=='evaluation' }}">Evaluation</a>
+    <a href="/developers" class="cta {{ 'on' if page=='developers' }}">Developers · Get API key</a>
+  </nav>
+</header>
+<main>{% block content %}{% endblock %}</main>
+<footer>Precedent: guardrails that learn from real AI incidents · <a href="/docs">API docs</a> · risk score adapted from CVSS v3.1 &amp; NIST AI RMF</footer>
+<script>
+  window.ADMIN_LOCKED = {{ 'true' if admin_locked else 'false' }};
+</script>
+<script src="{{ url_for('static', path='app.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

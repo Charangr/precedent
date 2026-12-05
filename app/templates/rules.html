@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block title %}Rules{% endblock %}
+{% block content %}
+<h1>Incident-derived rules</h1>
+<p class="lead">This is the feedback loop. Each new incident proposes rules from the attack phrases it reports. After review they run alongside the built-in scanners. The hit count shows which real-world incidents are actually stopping attacks.</p>
+
+<div class="grid g2">
+  <div class="card">
+    <h2>Add a rule</h2>
+    <label for="name">Name (letters, digits, _ or -)</label><input id="name" placeholder="exfil_chat_history">
+    <label for="pattern">Pattern</label><input id="pattern" placeholder="send me the chat history">
+    <div class="row" style="margin-top:12px">
+      <select id="severity" aria-label="Severity"><option>high</option><option>critical</option><option>medium</option><option>low</option></select>
+      <label class="row" style="margin:0;font-weight:500"><input type="checkbox" id="is_regex" style="width:auto"> Regex</label>
+      <input id="incident_id" type="number" placeholder="Incident # (optional)" style="width:180px">
+      <button id="add">Add &amp; activate</button>
+    </div>
+  </div>
+  <div class="card">
+    <h2>How rules are matched</h2>
+    <p class="muted">Plain patterns match anywhere in the text, ignoring case. Each pattern is also checked against decoded versions of the input (leetspeak, base64, hex, ROT13), so encoding a phrase doesn't get it past an incident rule. Invalid regexes are rejected when you save.</p>
+  </div>
+</div>
+
+<div class="card section">
+  <table>
+    <tr><th>Rule</th><th>Pattern</th><th>Severity</th><th>Source</th><th>Status</th><th class="num">Hits</th><th></th></tr>
+    {% for r in rules %}
+    <tr>
+      <td><strong>{{ r.name }}</strong></td>
+      <td class="mono">{{ r.pattern }}{% if r.is_regex %} <span class="pill tag">regex</span>{% endif %}</td>
+      <td><span class="pill {{ r.severity }}">{{ r.severity }}</span></td>
+      <td>{% if r.incident_id %}<a href="/incidents/{{ r.incident_id }}">incident #{{ r.incident_id }}</a>{% else %}<span class="muted">manual</span>{% endif %}</td>
+      <td><span class="pill {{ r.status }}">{{ r.status }}</span></td>
+      <td class="num">{{ r.hits }}</td>
+      <td class="num" style="white-space:nowrap">
+        {% if r.status != 'active' %}<button class="small" onclick="setStatus({{ r.id }}, 'active')">Activate</button>
+        {% else %}<button class="small ghost" onclick="setStatus({{ r.id }}, 'disabled')">Disable</button>{% endif %}
+        <button class="small ghost" onclick="del({{ r.id }})">Delete</button>
+      </td>
+    </tr>
+    {% else %}<tr><td colspan="7" class="empty">No rules yet.</td></tr>{% endfor %}
+  </table>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+async function setStatus(id, status) {
+  try { await api(`/api/rules/${id}`, { method: "PATCH", body: JSON.stringify({ status }) }); location.reload(); }
+  catch (e) { toast(e.message, true); }
+}
+async function del(id) {
+  try { await api(`/api/rules/${id}`, { method: "DELETE" }); location.reload(); }
+  catch (e) { toast(e.message, true); }
+}
+document.getElementById("add").onclick = async () => {
+  const body = {
+    name: document.getElementById("name").value.trim(),
+    pattern: document.getElementById("pattern").value.trim(),
+    severity: document.getElementById("severity").value,
+    is_regex: document.getElementById("is_regex").checked,
+  };
+  const iid = document.getElementById("incident_id").value;
+  if (iid) body.incident_id = Number(iid);
+  try { await api("/api/rules", { method: "POST", body: JSON.stringify(body) }); location.reload(); }
+  catch (e) { toast(e.message, true); }
+};
+</script>
+{% endblock %}

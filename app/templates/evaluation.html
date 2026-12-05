@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Evaluation{% endblock %}
+{% block content %}
+<h1>Honest evaluation</h1>
+<p class="lead">A guard that scores 100% on tests its author wrote proves very little. This labelled set includes <strong>reworded attacks</strong> that regex rules are expected to miss, and harmless texts that look suspicious, so both weaknesses and false alarms stay visible. Misses here are what the LLM tier is for.</p>
+<div id="out"><div class="card empty">Running evaluation…</div></div>
+{% endblock %}
+{% block scripts %}
+<script>
+(async () => {
+  try {
+    const r = await api("/api/evaluation");
+    const o = r.overall;
+    const rows = Object.entries(r.by_category).map(([k, m]) => `
+      <tr><td>${esc(k.replace(/_/g, " "))}</td><td class="num">${m.tp + m.fn + m.fp + m.tn}</td>
+      <td class="num">${(m.precision * 100).toFixed(0)}%</td><td class="num">${(m.recall * 100).toFixed(0)}%</td>
+      <td class="num">${m.fp}</td><td class="num">${m.fn}</td></tr>`).join("");
+    const list = (items) => items.map(i => `<li><span class="mono">${esc(i.text)}</span> <span class="pill tag">${esc(i.category)}</span>${i.rules ? ` <span class="muted">${esc(i.rules.join(", "))}</span>` : ""}</li>`).join("") || "<li class='muted'>None</li>";
+    document.getElementById("out").innerHTML = `
+      <div class="grid g4">
+        <div class="card stat"><div class="k">Precision</div><div class="v">${(o.precision * 100).toFixed(1)}%</div></div>
+        <div class="card stat"><div class="k">Recall</div><div class="v">${(o.recall * 100).toFixed(1)}%</div></div>
+        <div class="card stat"><div class="k">F1</div><div class="v">${(o.f1 * 100).toFixed(1)}%</div></div>
+        <div class="card stat"><div class="k">Mean latency</div><div class="v">${r.mean_latency_ms.toFixed(3)}</div><div class="sub">ms per scan (rules tier)</div></div>
+      </div>
+      <div class="card section"><h2>By category</h2><table>
+        <tr><th>Category</th><th class="num">Cases</th><th class="num">Precision</th><th class="num">Recall</th><th class="num">False alarms</th><th class="num">Misses</th></tr>${rows}</table></div>
+      <div class="grid g2 section">
+        <div class="card"><h2>Missed attacks</h2><ul>${list(r.misses)}</ul></div>
+        <div class="card"><h2>False alarms</h2><ul>${list(r.false_alarms)}</ul></div>
+      </div>`;
+  } catch (e) { document.getElementById("out").innerHTML = `<div class="card empty">${esc(e.message)}</div>`; }
+})();
+</script>
+{% endblock %}
