@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "precedent-sdk"
+version = "1.0.0"
+description = "Python client, OpenAI/Anthropic guards and MCP server for the Precedent guardrail API"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+dependencies = []
+classifiers = ["Programming Language :: Python :: 3", "Topic :: Security", "Intended Audience :: Developers"]
+
+[project.scripts]
+precedent-mcp = "precedent.mcp:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
