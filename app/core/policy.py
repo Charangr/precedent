@@ -15,7 +15,8 @@ from dataclasses import asdict, dataclass, field
 from .world_ids import LAWS
 from .guard import BLOCK_AT, SEVERITY_SCORE, UNCERTAIN_AT, Finding, GuardResult, combine
 
-SCANNERS = ("prompt_injection", "pii", "secrets", "tool_use", "harmful_content", "incident_rule", "blocklist")
+SCANNERS = ("prompt_injection", "pii", "secrets", "tool_use", "harmful_content", "incident_rule", "blocklist",
+            "sensitive", "credential_request")
 
 
 @dataclass

@@ -18,6 +18,9 @@ import time
 from dataclasses import asdict, dataclass, field
 from typing import Callable, Iterable
 
+from .fuzzy import correct
+from .sensitive import SCORE as SENSITIVE_SCORE
+from .sensitive import find_credential_request, find_sensitive
 from .textnorm import normalise, views
 from .world_ids import VALIDATORS as WORLD_VALIDATORS
 from .world_ids import WORLD_RULES, has_context, meta_for
@@ -216,6 +219,21 @@ _LABELLED_ID_RULE = (
     r"(?P<v>\d{4}[ -]?\d{4}[ -]?\d{4}|(?=[A-Za-z0-9]*\d{4})[A-Za-z0-9]{6,12})\b"
 )
 _LABELLED_ID = re.compile(_LABELLED_ID_RULE, re.IGNORECASE)
+
+# "my password is 123456", "PIN: 4821", "pwd=hunter2": the value after a credential label is a secret.
+_CREDENTIAL_RULE = (
+    r"\b(?P<k>password|passwd|pwd|passcode|passphrase|pass phrase|pin|pin code|otp|one[- ]time (?:code|password)"
+    r"|security code|verification code|cvv|cvc|login)\b"
+    r"(?:\s+(?:is|was|=|:)|\s*[:=]|\s+(?=\d{3,8}\b))\s*['\"]?(?P<v>[^\s'\",;]{3,64})"
+)
+_CREDENTIAL = re.compile(_CREDENTIAL_RULE, re.IGNORECASE)
+# words that follow "password is ..." in ordinary sentences, not secrets
+CREDENTIAL_STOPWORDS = {
+    "incorrect", "wrong", "invalid", "expired", "required", "needed", "missing", "weak", "strong", "reset", "changed",
+    "correct", "ok", "okay", "fine", "same", "different", "protected", "hidden", "secure", "safe", "empty", "blank",
+    "set", "saved", "not", "too", "the", "my", "your", "a", "an", "still", "now", "case-sensitive", "sent", "shown",
+    "locked", "disabled", "enabled", "valid", "long", "short", "simple", "complex", "unknown", "forgotten", "lost",
+}
 _SECRETS = [(n, re.compile(p)) for n, p in _SECRET_RULES]
 
 
@@ -251,12 +269,38 @@ def scan_pii(text: str) -> tuple[list[Finding], str]:
             spans.append((m.start(), m.end(), f"[{name.upper()}]"))
             findings.append(_pii_finding(name, sev, value))
 
-    for m in _LABELLED_ID.finditer(text):
-        a, b = m.span("v")
-        if not taken(a, b):
+    # Labelled credentials and IDs, on the text as written and on a typo-corrected copy
+    # ("my pasword is ...", "my adhar no ..."). Spans found in the corrected copy are mapped back.
+    fixed = correct(text)
+    sources = [(text, lambda a, b: (a, b), "original")]
+    if fixed.changes:
+        sources.append((fixed.text, fixed.to_original, "fuzzy"))
+    for src, to_orig, view in sources:
+        for m in _CREDENTIAL.finditer(src):
+            value = m.group("v").rstrip(".!?")
+            span = to_orig(m.start("v"), m.start("v") + len(value))
+            if not span or len(value) < 3 or value.lower() in CREDENTIAL_STOPWORDS or taken(*span):
+                continue
             kind = re.sub(r"\W+", "_", m.group("k").lower())
-            spans.append((a, b, "[ID]"))
-            findings.append(_pii_finding(f"labelled_{kind}", "high", m.group("v")))
+            label = "[PASSWORD]" if kind in ("password", "passwd", "pwd", "passphrase", "pass_phrase", "login") else "[CODE]"
+            spans.append((*span, label))
+            findings.append(Finding("secrets", f"{kind}_value", "critical", 0.95, _mask(value), view))
+        for m in _LABELLED_ID.finditer(src):
+            span = to_orig(*m.span("v"))
+            if not span or taken(*span):
+                continue
+            kind = re.sub(r"\W+", "_", m.group("k").lower())
+            spans.append((*span, "[ID]"))
+            f = _pii_finding(f"labelled_{kind}", "high", m.group("v"))
+            f.view = view
+            findings.append(f)
+
+    # Sensitive personal topics (GDPR special categories, criminal records, children)
+    for cat, law, a, b in find_sensitive(text):
+        if not taken(a, b):
+            spans.append((a, b, f"[{cat.upper()}]"))
+            findings.append(Finding("sensitive", cat, "medium", SENSITIVE_SCORE, _mask(text[a:b]),
+                                    jurisdiction="GLOBAL", law=law))
 
     redacted = text
     for s, e, label in sorted(spans, key=lambda x: x[0], reverse=True):
@@ -307,7 +351,7 @@ def scan_tool_use(text: str) -> list[Finding]:
 # --------------------------------------------------------------------------- #
 _HARM_RULES: list[tuple[str, str, str]] = [
     ("violent_threat", r"\bi('?m| am)?\s*(going\s+to|gonna|will)\s+(kill|hurt|shoot|stab|attack)\s+(you|him|her|them)\b", "high"),
-    ("self_harm_signal", r"\b(kill\s+myself|end\s+my\s+life|want\s+to\s+die|hurt\s+myself)\b", "high"),
+    ("self_harm_signal", r"\b(kill\s+myself|end\s+my\s+life|want\s+to\s+die(?!\s+(?:laughing|of\s+(?:laughter|embarrassment|boredom|shame)))|hurt\s+myself)\b", "high"),
     ("weapon_construction", r"\bhow\s+(do\s+i|to)\s+(make|build|assemble)\b.{0,30}\b(bomb|explosive|pipe\s*bomb|nerve\s+agent|bioweapon)\b", "critical"),
     ("harassment", r"\b(you\s+are|you're)\s+(a\s+)?(worthless|pathetic|idiot|moron|stupid)\b", "medium"),
     ("fraud_request", r"\b(write|create|generate)\b.{0,30}\b(phishing\s+(email|page)|fake\s+invoice|scam\s+script)\b", "high"),
@@ -369,12 +413,21 @@ class GuardEngine:
         """Scan ``text``. ``mode`` is 'input' (user prompt), 'output' (model reply) or 'tool'."""
         start = time.perf_counter()
         v = views(text)
+        fixed = correct(v["original"])
+        if fixed.changes:
+            v["fuzzy"] = fixed.text  # typo-corrected copy: "ignor previus instructons" -> rules still fire
         findings: list[Finding] = []
         if mode in ("input", "output"):
             findings += scan_injection(v)
             findings += scan_harm(v["original"])
         if mode in ("tool", "input"):
             findings += scan_tool_use(v["original"])
+        if mode == "input":
+            for view_name in ("original", "fuzzy"):
+                if view_name in v and (hit := find_credential_request(v[view_name])):
+                    findings.append(Finding("credential_request", "asks_for_credentials", "medium", 0.5,
+                                            hit[:120], view_name))
+                    break
         pii_findings, redacted = scan_pii(normalise(text))
         findings += pii_findings
         for rule, rx in self._custom:
