@@ -72,7 +72,7 @@ Numeric IDs that look like ordinary numbers (BSN, PESEL, NHS, SIN...) also need 
 ## Quick start
 
 ```bash
-git clone https://github.com/<you>/precedent && cd precedent
+git clone https://github.com/Charangr/precedent && cd precedent
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
 uvicorn app.main:app --reload          # migrations run automatically

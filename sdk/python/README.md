@@ -3,7 +3,7 @@
 Zero-dependency client for the Precedent guardrail API.
 
 ```bash
-pip install "git+https://github.com/<you>/precedent#subdirectory=sdk/python"
+pip install "git+https://github.com/Charangr/precedent#subdirectory=sdk/python"
 export PRECEDENT_API_KEY=pk_live_...  PRECEDENT_BASE_URL=https://your-instance
 ```
 
