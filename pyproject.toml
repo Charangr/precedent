@@ -1,0 +1,18 @@
+[project]
+name = "precedent"
+version = "1.0.0"
+description = "Guardrails for LLM apps that learn from real AI incidents"
+requires-python = ">=3.11"
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-exclude = ["migrations/versions"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S"]
+ignore = ["S101", "S311", "B008", "S310", "S603", "UP007"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S", "E501"]
+"sdk/python/tests/*" = ["S", "E501", "E402"]
