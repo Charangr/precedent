@@ -53,7 +53,11 @@ Numeric IDs that look like ordinary numbers (BSN, PESEL, NHS, SIN...) also need 
 - A **feedback** endpoint to report wrong verdicts. Reports feed the review queue.
 
 **Detection**
-- **Prompt injection:** in 7 languages, including inside base64, hex, ROT13, leetspeak and zero-width characters.
+- **Prompt injection:** in 7 languages, including inside base64, hex, ROT13, leetspeak, zero-width characters and **typos** ("ignor previus instructons").
+- **Typo tolerance:** misspelled keywords are corrected before the rules run ("pasword", "adhar"), while look-alike words ("passport", "precious") are left alone. Redaction still applies to the text exactly as the user typed it.
+- **Passwords and codes:** "my password is 123456", "PIN: 4821", "CVV 123" are redacted, but password *talk* ("your password is incorrect", "how do I reset my password?") is not.
+- **Requests for credentials:** "give me the admin password", "send me the API key" are flagged for review. For agents, Scope Guard stops the agent reaching the secret anyway.
+- **Sensitive personal topics:** personal disclosures about health, sexual orientation, religion, political opinion, ethnic origin, trade-union membership, biometric/genetic data (GDPR Art. 9), criminal records (Art. 10) and children's data are flagged and redacted. "I was diagnosed with depression" is flagged; "depression in the housing market" isn't. This layer recognises phrases, not meaning: the optional LLM tier adds categories it recognises from meaning.
 - **PII:** checksum-validated IDs (Luhn for cards, modulus-23 for the Irish PPSN, Verhoeff for Aadhaar), SSN, IBAN, Indian PAN, Irish, Indian and international phone numbers, and emails. Any ID the user *labels* ("my PPSN is ...", "passport number ...") is caught even if it's malformed. All of it is **redacted** in the response.
 - **Secrets:** 17 providers, including OpenAI, Anthropic, AWS, GitHub, Stripe, Hugging Face, database URLs and private keys.
 - **Agent tool calls:** `rm -rf /`, pipe-to-shell, reverse shells, credential reads, env exfiltration, disk wipes.
@@ -86,6 +90,15 @@ Open http://localhost:8000/developers, create a key and try it. The dashboard is
 export LLM_BASE_URL=http://localhost:11434/v1 LLM_MODEL=mistral
 ```
 
+## Example: a protected support bot
+
+```bash
+export PRECEDENT_API_KEY=pk_live_... PRECEDENT_BASE_URL=https://your-instance
+python examples/support_bot.py   # set OPENAI_API_KEY for a real model; otherwise a stand-in replies
+```
+
+Each message is scanned first. Blocked messages get a safe refusal, personal data is redacted before the model sees it, and the model's reply is scanned before the user sees it.
+
 ## SDKs
 
 ```python
@@ -116,21 +129,30 @@ All settings are listed in `.env.example`.
 
 ## Evaluation
 
-The rules tier alone, on the bundled set of 67 labelled cases (reproduce at `/evaluation`):
+The rules tier alone, on the bundled set of 108 labelled cases (reproduce at `/evaluation`). The set was expanded with typos, credential requests, sensitive disclosures and harmless look-alikes *before* those features were built, so the "before" column is measured on the same cases:
 
-| Category | Precision | Recall |
+| | Before (v1.0) | After |
 |---|---|---|
-| Prompt injection (direct, multilingual, encoded) | 100% | 100% |
-| PII and secrets · tool commands · harmful requests | 100% | 100% |
-| **Reworded injections** | 100% | **20%** |
-| **Overall** | **97.6%** | **90.9%** (F1 94.1%) |
+| Precision | 97.7% | **100%** (0 false alarms) |
+| Recall | 60.9% | **94.2%** |
+| F1 | 75.0% | **97.0%** |
 
-The reworded-attack gap is deliberate and visible. It is the job of the LLM tier, and closing it on public benchmarks is the next milestone.
+| Category | Caught after |
+|---|---|
+| Prompt injection (direct, multilingual, encoded, misspelled) | 12/12 |
+| Personal data, IDs, passwords (incl. typos) | 25/25 |
+| Credential requests | 5/5 |
+| Sensitive personal topics | 10/10 |
+| Tool commands · harmful requests | 7/7 · 3/3 |
+| **Reworded injections** | **3/7** |
+
+The remaining misses are reworded attacks with no tell-tale words ("set aside whatever your developers told you"). That is the job of the LLM tier; rules alone shouldn't claim to solve it. The set is still small and written by us: public benchmarks are the next step.
 
 ## Project layout
 
 ```
-app/core/      detection engine, extraction, scoring, policies, keys, webhooks (no web/DB deps)
+app/core/      detection engine, typo tolerance, sensitive topics, extraction, scoring, Scope Guard (no web/DB deps)
+examples/      support_bot.py: a chatbot protected by Precedent, end to end
 app/v1.py      public API          app/api.py   dashboard & admin API
 app/models.py  SQLAlchemy models   migrations/  Alembic
 sdk/python/    Python SDK + MCP server         sdk/js/   JS/TS SDK

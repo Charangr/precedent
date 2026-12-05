@@ -81,8 +81,16 @@ In 2026 incidents, agents broke rules they had been given in their prompts. A ru
 ### 16. Worldwide IDs: checksum first, context for look-alikes
 Every identifier with a defined check algorithm is validated, so a random number rarely passes. Purely numeric IDs also need a keyword within 40 characters, unless written in their distinctive official format. The evaluation set includes look-alike order and tracking numbers; one of them exposed a false positive on South African IDs, which now need context too.
 
+### 17. Typo tolerance without losing the original text
+Users mistype and attackers misspell on purpose. A corrected *view* ("pasword" → "password") runs alongside the original, like the base64 and leetspeak views. Corrections only touch words close to a small security vocabulary: the first letter must match, the distance allowed depends on length, and real look-alikes ("passport", "precious") are protected. Values are never changed, and an offset map translates spans found in the corrected text back onto the original, so redaction keeps the user's own words around it. Short words ("pw", "gve") are too ambiguous for edit distance and use an explicit variant list instead.
+
+### 18. Sensitive topics: disclosures, not keywords
+"Depression" alone isn't personal data; "I was diagnosed with depression" is. The sensitive-topic rules require a person nearby (I, my son, she, my colleague), which removes most impersonal mentions. Each finding scores 0.4, giving a *review* verdict: whether to redact, warn or hand to a human depends on the app (a health service and an HR assistant need different policies). A confident "safe" from the LLM tier can clear an uncertain rule hit, but never removes a personal-data finding.
+
 ## Known limitations and next steps
 - Publish rules-only versus hybrid results on public benchmarks (JailbreakBench, HarmBench).
+- Sensitive-topic rules recognise phrases, not meaning; indirect disclosures ("since the panic attacks started") need the LLM tier.
+- A password typed with no label (just "hunter2") can't be told apart from an ordinary word.
 - Move rate limiting to Redis for multi-instance deployments.
 - Add an async Python client and streaming-response scanning.
 - Calibrate the risk weights with expert-labelled incidents instead of heuristics.

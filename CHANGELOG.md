@@ -4,6 +4,14 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 ### Added
+- Typo tolerance: misspelled security keywords are corrected before rules run, with offset mapping so redaction still applies to the original text.
+- Plain-text passwords, PINs, OTPs and card security codes after a label; password talk is not flagged.
+- Credential-request detection ("give me the admin password") with a review verdict.
+- Sensitive personal topics (GDPR Art. 9 & 10, children's data) as personal disclosures; the LLM tier can add categories from meaning.
+- `examples/support_bot.py`: an end-to-end protected chatbot.
+- Evaluation set grown to 108 cases: recall 60.9% → 94.2%, false alarms 1 → 0.
+### Fixed
+- "I want to die laughing" no longer trips the self-harm rule.
 - **Scope Guard** (`/v1/scope/check`, `ScopeSession`, `@guard_tool(scope=...)`, MCP `PRECEDENT_SCOPE`): path, domain, verb and blast-radius enforcement for agent actions; replays of four 2026 incident patterns.
 - National identifiers for 20+ countries with official check algorithms, governing-law tags and per-key `jurisdictions` filtering; `/api/coverage`.
 - Payment-card validation by network prefix and length; IBAN mod-97 validation.
