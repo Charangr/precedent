@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -68,3 +68,14 @@ def developers(request: Request):
                                        "signup_enabled": settings.signup_enabled,
                                        "quota": settings.default_monthly_quota,
                                        "rate": settings.default_rate_per_minute})
+
+
+DEMO_PAGE = Path(__file__).resolve().parents[1] / "demo" / "index.html"
+
+
+@router.get("/demo", response_class=HTMLResponse)
+def demo():
+    """The self-contained in-browser demo (Scope Guard replays, countries, scanner), built by demo/build_page.py."""
+    if not DEMO_PAGE.exists():
+        raise HTTPException(404, "Demo page not built: run python demo/build_page.py")
+    return FileResponse(DEMO_PAGE, media_type="text/html")

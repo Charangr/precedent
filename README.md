@@ -78,7 +78,7 @@ pip install -r requirements-dev.txt
 uvicorn app.main:app --reload          # migrations run automatically
 ```
 
-Open http://localhost:8000/developers, create a key and try it. The dashboard is at `/`, and the interactive API docs are at `/docs`.
+Open http://localhost:8000/developers, create a key and try it. The dashboard is at `/`, the in-browser demo (Scope Guard replays, countries, scanner) at `/demo`, and the interactive API docs at `/docs`.
 
 **Optional LLM tier.** Any OpenAI-compatible endpoint works, for example local Mistral-7B through Ollama:
 

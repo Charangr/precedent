@@ -1,7 +1,7 @@
 # In-browser demo
 
 `index.html` is a single self-contained page that runs the Precedent engine in the browser
-(published to GitHub Pages by `.github/workflows/pages.yml`).
+(served by the app at `/demo`).
 
 - `engine.js` is a port of `app/core` (guard, world IDs, extraction, scoring, Scope Guard).
 - `export_rules.py` exports the Python rules and reference outputs; `parity.cjs` checks the

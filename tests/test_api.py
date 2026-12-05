@@ -26,7 +26,7 @@ ADMIN = {"X-API-Key": "test-key"}
 
 def test_health_and_pages(client):
     assert client.get("/healthz").json() == {"status": "ok"}
-    for path in ("/", "/playground", "/incidents", "/rules", "/evaluation", "/incidents/1", "/docs"):
+    for path in ("/", "/playground", "/incidents", "/rules", "/evaluation", "/incidents/1", "/docs", "/demo"):
         assert client.get(path).status_code == 200, path
 
 
